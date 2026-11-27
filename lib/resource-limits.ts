@@ -1,3 +1,4 @@
+
 import type { HostInfo } from './types';
 
 export interface ResourceOption {
@@ -11,26 +12,32 @@ export const MIN_PREFERRED_MEMORY_MB = 1024;
 export const MIN_PREFERRED_CPU_PERCENT = 50;
 
 export const MEMORY_PRESETS_MB = [
-  512, 768, 1024, 1536, 2048, 3072, 4096, 6144, 8192, 16384,
+  512, 768, 1024, 1536, 2048, 3072, 4096,
+  6144, 8192, 10240, 12288, 16384, 20480,
+  24576, 32768, 49152, 65536,
 ];
 
 export const CPU_PRESETS_PERCENT = [
-  10, 15, 25, 50, 75, 100,
+  10, 15, 25, 50, 75, 100, 150, 200,
+  300, 400, 500, 600, 800, 1000,
 ];
 
 export function formatMemoryLabel(mb: number): string {
   if (mb >= 1024 && mb % 1024 === 0) {
     return `${mb} MB (${mb / 1024} GB)`;
   }
+
   if (mb >= 1024) {
     return `${mb} MB (${Number((mb / 1024).toFixed(1))} GB)`;
   }
+
   return `${mb} MB`;
 }
 
 export function formatCpuLabel(percent: number): string {
   const cores = percent / 100;
   const coreStr = String(Number(cores.toFixed(2)));
+
   return `${percent}% (${coreStr} ${cores === 1 ? 'Core' : 'Cores'})`;
 }
 
@@ -40,6 +47,7 @@ export function getHostMaxMemoryMb(
   if (!host || !host.totalMemoryMb || host.totalMemoryMb <= 0) {
     return 1024;
   }
+
   return Math.max(MIN_MEMORY_MB, Math.round(host.totalMemoryMb));
 }
 
@@ -49,33 +57,39 @@ export function getHostMaxCpuPercent(
   if (!host || !host.cpuCores || host.cpuCores <= 0) {
     return 100;
   }
+
   return Math.max(100, Math.round(host.cpuCores * 100));
 }
 
+/**
+ * Maximum memory allocation for a single server.
+ * No fixed 4 GB limit.
+ */
 export function getPerServerMaxMemoryMb(
   host?: Pick<HostInfo, 'totalMemoryMb'> | null
 ): number {
-  const totalMemoryMb = getHostMaxMemoryMb(host);
-  if (totalMemoryMb < MIN_PREFERRED_MEMORY_MB) {
-    return Math.max(MIN_MEMORY_MB, Math.floor(totalMemoryMb / 128) * 128 || MIN_MEMORY_MB);
-  }
-  const fairShare = Math.floor((totalMemoryMb * 0.5) / 256) * 256;
-  return Math.max(MIN_PREFERRED_MEMORY_MB, Math.min(4096, fairShare));
+  return getHostMaxMemoryMb(host);
 }
 
+/**
+ * Maximum CPU allocation for a single server.
+ * No fixed 100% limit.
+ */
 export function getPerServerMaxCpuPercent(
   host?: Pick<HostInfo, 'cpuCores'> | null
 ): number {
-  const totalCpu = getHostMaxCpuPercent(host);
-  const fairShare = Math.floor((totalCpu * 0.5) / 25) * 25;
-  return Math.max(MIN_PREFERRED_CPU_PERCENT, Math.min(100, fairShare));
+  return getHostMaxCpuPercent(host);
 }
 
-export function getEffectiveMinMemoryMb(_effectiveMaxMem?: number): number {
+export function getEffectiveMinMemoryMb(
+  _effectiveMaxMem?: number
+): number {
   return MIN_MEMORY_MB;
 }
 
-export function getEffectiveMinCpuPercent(_effectiveMaxCpu?: number): number {
+export function getEffectiveMinCpuPercent(
+  _effectiveMaxCpu?: number
+): number {
   return MIN_CPU_PERCENT;
 }
 
@@ -86,8 +100,12 @@ export function getAvailableMemoryMb(
   if (!host) {
     return Math.max(MIN_PREFERRED_MEMORY_MB, currentServerMemoryMb);
   }
+
   const maxTotal = getHostMaxMemoryMb(host);
-  const available = Math.max(0, Math.round(host.availableMemoryMb)) + currentServerMemoryMb;
+  const available =
+    Math.max(0, Math.round(host.availableMemoryMb)) +
+    currentServerMemoryMb;
+
   return Math.min(maxTotal, available);
 }
 
@@ -98,8 +116,12 @@ export function getAvailableCpuPercent(
   if (!host) {
     return Math.max(100, currentServerCpuPercent);
   }
+
   const maxTotal = getHostMaxCpuPercent(host);
-  const available = Math.max(0, Math.round(host.availableCpuPercent)) + currentServerCpuPercent;
+  const available =
+    Math.max(0, Math.round(host.availableCpuPercent)) +
+    currentServerCpuPercent;
+
   return Math.min(maxTotal, available);
 }
 
@@ -110,6 +132,7 @@ export function getHostMemoryOptions(
   const maxAvail = getAvailableMemoryMb(host, currentServerMemoryMb);
   const perServerCap = getPerServerMaxMemoryMb(host);
   const effectiveMax = Math.min(maxAvail, perServerCap);
+
   const values = new Set<number>();
 
   for (const preset of MEMORY_PRESETS_MB) {
@@ -118,6 +141,12 @@ export function getHostMemoryOptions(
     }
   }
 
+  // Allow the exact maximum available memory.
+  if (effectiveMax >= MIN_MEMORY_MB) {
+    values.add(effectiveMax);
+  }
+
+  // Preserve current allocation when editing a server.
   if (currentServerMemoryMb >= MIN_MEMORY_MB) {
     values.add(currentServerMemoryMb);
   }
@@ -134,9 +163,14 @@ export function getHostCpuOptions(
   host?: Pick<HostInfo, 'cpuCores' | 'availableCpuPercent'> | null,
   currentServerCpuPercent = 0
 ): ResourceOption[] {
-  const maxAvail = getAvailableCpuPercent(host, currentServerCpuPercent);
+  const maxAvail = getAvailableCpuPercent(
+    host,
+    currentServerCpuPercent
+  );
+
   const perServerCap = getPerServerMaxCpuPercent(host);
   const effectiveMax = Math.min(maxAvail, perServerCap);
+
   const values = new Set<number>();
 
   for (const preset of CPU_PRESETS_PERCENT) {
@@ -145,6 +179,17 @@ export function getHostCpuOptions(
     }
   }
 
+  // Dynamically add CPU options for hosts with many cores.
+  for (let cpu = 100; cpu <= effectiveMax; cpu += 100) {
+    values.add(cpu);
+  }
+
+  // Allow the exact maximum available CPU.
+  if (effectiveMax >= MIN_CPU_PERCENT) {
+    values.add(effectiveMax);
+  }
+
+  // Preserve current allocation when editing a server.
   if (currentServerCpuPercent >= MIN_CPU_PERCENT) {
     values.add(currentServerCpuPercent);
   }
